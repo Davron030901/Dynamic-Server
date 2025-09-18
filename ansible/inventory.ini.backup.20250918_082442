@@ -1,0 +1,31 @@
+# Ansible Inventory for Dynamic Server Management
+# This file defines the child servers that will be monitored and managed
+# 
+# Configuration format:
+# [group_name]
+# hostname_or_ip ansible_host=actual_ip ansible_user=username ansible_ssh_private_key_file=/path/to/key
+
+[child_servers]
+# Real Ubuntu 22.04 VM server
+ubuntu-vm ansible_host=172.20.10.4 ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/id_rsa
+
+# Additional servers (uncomment and configure as needed)
+# server2 ansible_host=172.20.10.5 ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/id_rsa
+# server3 ansible_host=172.20.10.6 ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/id_rsa
+
+# Test with localhost (for demonstration)
+localhost ansible_host=127.0.0.1 ansible_user=davron ansible_connection=local
+
+# Example with different configurations:
+# web-server ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/web_key
+# db-server ansible_host=192.168.1.101 ansible_user=admin ansible_ssh_private_key_file=~/.ssh/db_key
+
+[child_servers:vars]
+# Common variables for all child servers
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+ansible_python_interpreter=/usr/bin/python3
+gather_timeout=30
+
+# API configuration for sending data back to FastAPI
+api_base_url=http://localhost:8000
+api_timeout=10

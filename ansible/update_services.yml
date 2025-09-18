@@ -1,0 +1,60 @@
+- become: 'yes'
+  hosts: child_servers
+  name: Update server configurations based on detected services
+  tasks:
+  - name: Ensure Docker is running on davron-Inspiron-15-3520
+    service:
+      enabled: 'yes'
+      name: docker
+      state: started
+    when: inventory_hostname == 'davron-Inspiron-15-3520'
+  - name: Ensure Nginx is running on test-server-updated
+    service:
+      enabled: 'yes'
+      name: nginx
+      state: started
+    when: inventory_hostname == 'test-server-updated'
+  - name: Ensure PostgreSQL is running on ubuntu-VirtualBox
+    service:
+      enabled: 'yes'
+      name: postgresql
+      state: started
+    when: inventory_hostname == 'ubuntu-VirtualBox'
+  - name: Ensure Nginx is running on ubuntu-VirtualBox
+    service:
+      enabled: 'yes'
+      name: nginx
+      state: started
+    when: inventory_hostname == 'ubuntu-VirtualBox'
+  vars:
+    server_configs:
+      davron-Inspiron-15-3520:
+        hostname: davron-Inspiron-15-3520
+        ip_address: 172.20.10.3
+        last_updated: '2025-09-16T07:54:36.697265Z'
+        services:
+        - ssh:22
+        - docker:2376
+      test-server-updated:
+        hostname: test-server-updated
+        ip_address: 192.168.1.101
+        last_updated: '2025-09-18T02:15:46.868012Z'
+        services:
+        - ssh:22
+        - http:80
+        - https:443
+      ubuntu-VirtualBox:
+        hostname: ubuntu-VirtualBox
+        ip_address: 172.20.10.4
+        last_updated: '2025-09-18T03:23:23.827665Z'
+        services:
+        - ssh:22
+        - dns:53
+        - http:80
+        - cups:631
+        - postgresql:5432
+        - redis:6379
+        - http-alt:8000
+        - portainer:9000
+        - custom:9999
+        - custom:33909

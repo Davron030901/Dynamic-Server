@@ -1,0 +1,180 @@
+---
+# Ansible Playbook: get_info.yml
+# Purpose: Collect server information and send to FastAPI
+# Usage: ansible-playbook -i inventory.ini get_info.yml
+
+- name: Collect server information and update FastAPI
+  hosts: child_servers
+  gather_facts: yes
+  vars:
+    api_base_url: "{{ hostvars['localhost']['api_base_url'] | default('http://localhost:8000') }}"
+    api_timeout: "{{ hostvars['localhost']['api_timeout'] | default(10) }}"
+  
+  tasks:
+    - name: Display target server information
+      debug:
+        msg: |
+          Processing server: {{ inventory_hostname }}
+          IP Address: {{ ansible_default_ipv4.address }}
+          Hostname: {{ ansible_hostname }}
+          User: {{ ansible_user }}
+
+    - name: Gather system facts
+      setup:
+        gather_subset:
+          - network
+          - hardware
+          - virtual
+      register: system_facts
+
+    - name: Check if port 80 is open (HTTP)
+      wait_for:
+        port: 80
+        host: "{{ ansible_default_ipv4.address }}"
+        timeout: 5
+        state: started
+      register: port_80_check
+      ignore_errors: yes
+
+    - name: Check if port 443 is open (HTTPS)
+      wait_for:
+        port: 443
+        host: "{{ ansible_default_ipv4.address }}"
+        timeout: 5
+        state: started
+      register: port_443_check
+      ignore_errors: yes
+
+    - name: Check if port 22 is open (SSH)
+      wait_for:
+        port: 22
+        host: "{{ ansible_default_ipv4.address }}"
+        timeout: 5
+        state: started
+      register: port_22_check
+      ignore_errors: yes
+
+    - name: Check if port 3306 is open (MySQL)
+      wait_for:
+        port: 3306
+        host: "{{ ansible_default_ipv4.address }}"
+        timeout: 5
+        state: started
+      register: port_3306_check
+      ignore_errors: yes
+
+    - name: Check if port 5432 is open (PostgreSQL)
+      wait_for:
+        port: 5432
+        host: "{{ ansible_default_ipv4.address }}"
+        timeout: 5
+        state: started
+      register: port_5432_check
+      ignore_errors: yes
+
+    - name: Build endpoints list based on open ports
+      set_fact:
+        available_endpoints: >-
+          {{
+            (port_22_check is succeeded and ['ssh:22'] or []) +
+            (port_80_check is succeeded and ['http:80'] or []) +
+            (port_443_check is succeeded and ['https:443'] or []) +
+            (port_3306_check is succeeded and ['mysql:3306'] or []) +
+            (port_5432_check is succeeded and ['postgresql:5432'] or [])
+          }}
+
+    - name: Prepare server data for API
+      set_fact:
+        server_data:
+          hostname: "{{ ansible_hostname }}"
+          ip_address: "{{ ansible_default_ipv4.address }}"
+          username: "{{ ansible_user }}"
+          endpoints: "{{ available_endpoints }}"
+
+    - name: Display collected server data
+      debug:
+        var: server_data
+
+    - name: Check if server already exists in API
+      uri:
+        url: "{{ api_base_url }}/servers"
+        method: GET
+        timeout: "{{ api_timeout }}"
+        status_code: [200, 404]
+      register: existing_servers
+      delegate_to: localhost
+      run_once: false
+
+    - name: Find existing server by hostname
+      set_fact:
+        existing_server: >-
+          {{
+            existing_servers.json.servers |
+            selectattr('hostname', 'equalto', server_data.hostname) |
+            list | first | default(none)
+          }}
+      when: existing_servers.status == 200
+
+    - name: Create new server in API
+      uri:
+        url: "{{ api_base_url }}/servers"
+        method: POST
+        body_format: json
+        body: "{{ server_data }}"
+        timeout: "{{ api_timeout }}"
+        status_code: [201, 409]
+        headers:
+          Content-Type: "application/json"
+      register: create_result
+      delegate_to: localhost
+      when: existing_server is not defined or existing_server is none
+      ignore_errors: yes
+
+    - name: Update existing server in API
+      uri:
+        url: "{{ api_base_url }}/servers/{{ existing_server.id }}"
+        method: PUT
+        body_format: json
+        body: "{{ server_data }}"
+        timeout: "{{ api_timeout }}"
+        status_code: [200, 404, 409]
+        headers:
+          Content-Type: "application/json"
+      register: update_result
+      delegate_to: localhost
+      when: existing_server is defined and existing_server is not none
+      ignore_errors: yes
+
+    - name: Display API response for new server
+      debug:
+        msg: |
+          Server creation result:
+          Status: {{ create_result.status | default('N/A') }}
+          Response: {{ create_result.json | default('No response') }}
+      when: create_result is defined
+
+    - name: Display API response for updated server
+      debug:
+        msg: |
+          Server update result:
+          Status: {{ update_result.status | default('N/A') }}
+          Response: {{ update_result.json | default('No response') }}
+      when: update_result is defined
+
+    - name: Handle API errors
+      debug:
+        msg: |
+          Warning: Failed to update API for server {{ server_data.hostname }}
+          Error: {{ (create_result.msg | default('')) + (update_result.msg | default('')) }}
+      when: >
+        (create_result is defined and create_result.failed) or
+        (update_result is defined and update_result.failed)
+
+  post_tasks:
+    - name: Summary of processed servers
+      debug:
+        msg: |
+          Playbook execution completed for {{ inventory_hostname }}
+          Server: {{ server_data.hostname }} ({{ server_data.ip_address }})
+          Endpoints found: {{ server_data.endpoints | length }}
+          Available services: {{ server_data.endpoints | join(', ') if server_data.endpoints else 'None' }}
